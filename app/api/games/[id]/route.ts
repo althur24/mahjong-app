@@ -1,4 +1,8 @@
-import { getSupabaseAdmin, isSupabaseConfigured } from "@/lib/supabase-admin";
+import {
+  configIssue,
+  getSupabaseAdmin,
+  isSupabaseConfigured,
+} from "@/lib/supabase-admin";
 import { describeDbError } from "@/lib/supabase-errors";
 
 export const dynamic = "force-dynamic";
@@ -15,12 +19,10 @@ export async function DELETE(
   if (!UUID_RE.test(id)) {
     return Response.json({ error: "ID game tidak valid." }, { status: 400 });
   }
-  if (!isSupabaseConfigured()) {
+  const issue = configIssue();
+  if (!isSupabaseConfigured() || issue) {
     return Response.json(
-      {
-        error: "Database belum tersambung.",
-        hint: "SUPABASE_URL dan SUPABASE_SECRET_KEY belum terbaca di server.",
-      },
+      { error: issue ?? "Database belum tersambung." },
       { status: 503 },
     );
   }

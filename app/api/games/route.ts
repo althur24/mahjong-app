@@ -1,12 +1,16 @@
 import { type NextRequest } from "next/server";
-import { getSupabaseAdmin, isSupabaseConfigured } from "@/lib/supabase-admin";
-import { describeConfigProblem, describeDbError } from "@/lib/supabase-errors";
+import {
+  configIssue,
+  getSupabaseAdmin,
+  isSupabaseConfigured,
+} from "@/lib/supabase-admin";
+import { describeDbError } from "@/lib/supabase-errors";
 import { fromRow, parseGame, toRow, type GameRow } from "@/lib/game-validation";
 
 export const dynamic = "force-dynamic";
 
 export async function GET() {
-  if (!isSupabaseConfigured()) {
+  if (!isSupabaseConfigured() || configIssue()) {
     return Response.json({ games: [], configured: false });
   }
 
@@ -50,12 +54,9 @@ export async function GET() {
 }
 
 export async function PUT(request: NextRequest) {
-  if (!isSupabaseConfigured()) {
-    const mapped = describeConfigProblem();
-    return Response.json(
-      { error: mapped.message, hint: mapped.hint },
-      { status: mapped.status },
-    );
+  const issue = configIssue();
+  if (!isSupabaseConfigured() || issue) {
+    return Response.json({ error: issue ?? "Database belum dikonfigurasi." }, { status: 503 });
   }
 
   let body: unknown;

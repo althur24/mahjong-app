@@ -57,11 +57,19 @@ export function describeDbError(error: SupabaseErrorLike): MappedDbError {
     };
   }
 
+  if (lower.includes("permission denied")) {
+    return {
+      status: 500,
+      message: "Server tidak punya izin ke tabel 'games'.",
+      hint: "Ini terjadi bila yang dipakai bukan secret key, atau grant tabel belum ada. Jalankan supabase/migrations/002_grants.sql lalu pastikan SUPABASE_SECRET_KEY = sb_secret_...",
+    };
+  }
+
   if (lower.includes("row-level security") || error.code === "42501") {
     return {
       status: 500,
       message: "Akses database ditolak (RLS).",
-      hint: "Pastikan server memakai SUPABASE_SECRET_KEY, bukan publishable key.",
+      hint: "Pastikan server memakai SUPABASE_SECRET_KEY (sb_secret_...), bukan publishable key.",
     };
   }
 
@@ -69,13 +77,5 @@ export function describeDbError(error: SupabaseErrorLike): MappedDbError {
     status: 500,
     message: "Database Supabase mengembalikan error.",
     hint: raw || undefined,
-  };
-}
-
-export function describeConfigProblem(): MappedDbError {
-  return {
-    status: 503,
-    message: "Database belum tersambung.",
-    hint: "SUPABASE_URL dan SUPABASE_SECRET_KEY belum terbaca di server. Tambahkan di Environment Variables lalu redeploy.",
   };
 }

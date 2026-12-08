@@ -1,4 +1,5 @@
 import { createClient, type SupabaseClient } from "@supabase/supabase-js";
+import { classifySupabaseKey } from "./supabase-key";
 
 let cached: SupabaseClient | null = null;
 
@@ -15,12 +16,32 @@ function secretKey(): string | null {
 }
 
 export function getSupabaseConfig() {
-  return { url: normalizeUrl(process.env.SUPABASE_URL), key: secretKey() };
+  const key = secretKey();
+  return {
+    url: normalizeUrl(process.env.SUPABASE_URL),
+    key,
+    keyKind: classifySupabaseKey(key),
+  };
 }
 
 export function isSupabaseConfigured(): boolean {
   const { url, key } = getSupabaseConfig();
   return Boolean(url && key);
+}
+
+export function configIssue(): string | null {
+  const { url, key, keyKind } = getSupabaseConfig();
+
+  if (!url) {
+    return "SUPABASE_URL belum terbaca di server. Tambahkan di Environment Variables lalu redeploy.";
+  }
+  if (!key) {
+    return "SUPABASE_SECRET_KEY belum terbaca di server. Tambahkan di Environment Variables lalu redeploy.";
+  }
+  if (keyKind === "publishable") {
+    return "SUPABASE_SECRET_KEY berisi publishable key (sb_publishable_...). Ganti dengan secret key (sb_secret_...) di Vercel, lalu redeploy.";
+  }
+  return null;
 }
 
 export function getSupabaseAdmin(): SupabaseClient {
