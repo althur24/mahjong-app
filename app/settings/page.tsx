@@ -1,6 +1,10 @@
 "use client";
 
 import { useState } from "react";
+import { useRouter } from "next/navigation";
+import { LogOut } from "lucide-react";
+import { deleteGame as deleteGameApi } from "@/lib/api";
+import { forgetSavedGame } from "@/lib/sync";
 import { HomeNav } from "@/components/game/nav";
 import { Button } from "@/components/ui/button";
 import { Card } from "@/components/ui/card";
@@ -43,6 +47,9 @@ function SettingsContent() {
   const settings = useGameStore((state) => state.settings);
   const updateSettings = useGameStore((state) => state.updateSettings);
   const resetAll = useGameStore((state) => state.resetAll);
+  const games = useGameStore((state) => state.games);
+  const dbConfigured = useGameStore((state) => state.dbConfigured);
+  const router = useRouter();
 
   const [startingPoints, setStartingPoints] = useState(
     String(settings.startingPoints),
@@ -56,6 +63,8 @@ function SettingsContent() {
   const [saved, setSaved] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [confirmReset, setConfirmReset] = useState(false);
+  const [resetting, setResetting] = useState(false);
+  const [logoutLoading, setLogoutLoading] = useState(false);
 
   const save = () => {
     const points = Number(startingPoints);
@@ -72,13 +81,41 @@ function SettingsContent() {
     setSaved(true);
   };
 
-  const reset = () => {
-    resetAll();
-    setStartingPoints(String(DEFAULT_SETTINGS.startingPoints));
-    setRotation(DEFAULT_SETTINGS.rotationPolicy);
-    setDiscard(DEFAULT_SETTINGS.discardScheme);
-    setSaved(false);
-    setConfirmReset(false);
+  const reset = async () => {
+    if (resetting) return;
+    setResetting(true);
+    try {
+      if (dbConfigured) {
+        await Promise.all(
+          games.map(async (game) => {
+            try {
+              await deleteGameApi(game.id);
+            } catch {
+              // tetap lanjut menghapus game lain
+            }
+            forgetSavedGame(game.id);
+          }),
+        );
+      }
+      resetAll();
+      setStartingPoints(String(DEFAULT_SETTINGS.startingPoints));
+      setRotation(DEFAULT_SETTINGS.rotationPolicy);
+      setDiscard(DEFAULT_SETTINGS.discardScheme);
+      setSaved(false);
+      setConfirmReset(false);
+    } finally {
+      setResetting(false);
+    }
+  };
+
+  const logout = async () => {
+    setLogoutLoading(true);
+    try {
+      await fetch("/api/auth/logout", { method: "POST" });
+    } finally {
+      router.replace("/login");
+      router.refresh();
+    }
   };
 
   return (
@@ -153,19 +190,38 @@ function SettingsContent() {
           {saved ? "Tersimpan" : "Simpan Pengaturan"}
         </Button>
 
+        <Card>
+          <h2 className="text-sm font-semibold">Akses</h2>
+          <p className="mt-1 text-xs leading-relaxed text-muted">
+            Keluar akan mengunci aplikasi dengan PIN lagi. Data tetap tersimpan.
+          </p>
+          <Button
+            variant="secondary"
+            size="sm"
+            className="mt-3"
+            disabled={logoutLoading}
+            onClick={logout}
+          >
+            <LogOut size={14} />
+            {logoutLoading ? "Keluar…" : "Keluar"}
+          </Button>
+        </Card>
+
         <Card className="border-[#f0dcdc]">
           <h2 className="text-sm font-semibold text-debit">Hapus semua data</h2>
           <p className="mt-1 text-xs leading-relaxed text-muted">
-            Semua game, pemain, dan riwayat di perangkat ini akan dihapus
-            permanen.
+            Semua game, pemain, dan riwayat akan dihapus permanen — dari
+            perangkat ini
+            {dbConfigured ? " dan dari server" : ""}.
           </p>
           <Button
             variant="danger"
             size="sm"
             className="mt-3"
+            disabled={resetting}
             onClick={() => setConfirmReset(true)}
           >
-            Reset Data
+            {resetting ? "Menghapus…" : "Reset Data"}
           </Button>
         </Card>
       </div>
@@ -174,7 +230,7 @@ function SettingsContent() {
         open={confirmReset}
         title="Hapus semua data?"
         description="Tindakan ini tidak bisa dibatalkan. Seluruh game dan riwayat di perangkat ini akan hilang."
-        confirmLabel="Ya, hapus semua"
+        confirmLabel={resetting ? "Menghapus…" : "Ya, hapus semua"}
         destructive
         onConfirm={reset}
         onClose={() => setConfirmReset(false)}

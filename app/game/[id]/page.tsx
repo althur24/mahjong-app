@@ -1,7 +1,7 @@
 "use client";
 
 import Link from "next/link";
-import { useParams } from "next/navigation";
+import { useParams, useRouter } from "next/navigation";
 import { useState } from "react";
 import {
   ChevronRight,
@@ -9,12 +9,15 @@ import {
   Home,
   Pencil,
   Play,
+  Trash2,
   Trophy,
 } from "lucide-react";
 import { PlayerChips } from "@/components/game/player-option";
 import { BalanceRow } from "@/components/game/balance-row";
 import { GameNav } from "@/components/game/nav";
 import { PlayerSelectList } from "@/components/game/player-select-list";
+import { deleteGame as deleteGameApi } from "@/lib/api";
+import { forgetSavedGame } from "@/lib/sync";
 import { Badge } from "@/components/ui/badge";
 import { Button, buttonClasses } from "@/components/ui/button";
 import { Card } from "@/components/ui/card";
@@ -42,7 +45,10 @@ export default function GamePage() {
 }
 
 function GameScreen() {
+  const router = useRouter();
   const params = useParams<{ id: string }>();
+  const deleteLocalGame = useGameStore((state) => state.deleteGame);
+  const dbConfigured = useGameStore((state) => state.dbConfigured);
   const game = useGameStore((state) =>
     state.games.find((item) => item.id === params.id),
   );
@@ -54,6 +60,8 @@ function GameScreen() {
   const [selectedNext, setSelectedNext] = useState<string[]>([]);
   const [error, setError] = useState<string | null>(null);
   const [confirmEnd, setConfirmEnd] = useState(false);
+  const [confirmDelete, setConfirmDelete] = useState(false);
+  const [deleting, setDeleting] = useState(false);
 
   if (!game) {
     return (
@@ -274,7 +282,7 @@ function GameScreen() {
         </div>
       </section>
 
-      <div className="mt-7">
+      <div className="mt-7 space-y-2">
         <Button
           variant="secondary"
           className="w-full"
@@ -283,6 +291,14 @@ function GameScreen() {
           <Flag size={16} />
           End Game
         </Button>
+        <button
+          type="button"
+          onClick={() => setConfirmDelete(true)}
+          className="flex h-11 w-full items-center justify-center gap-2 rounded-xl text-sm font-semibold text-debit transition hover:bg-[#fbecec]"
+        >
+          <Trash2 size={15} />
+          Hapus Game
+        </button>
       </div>
 
       <ConfirmDialog
@@ -295,6 +311,31 @@ function GameScreen() {
           setConfirmEnd(false);
         }}
         onClose={() => setConfirmEnd(false)}
+      />
+
+      <ConfirmDialog
+        open={confirmDelete}
+        title={`Hapus "${game.name}"?`}
+        description="Game akan dihapus permanen beserta seluruh round-nya, dari perangkat ini maupun server."
+        confirmLabel={deleting ? "Menghapus…" : "Ya, hapus game"}
+        destructive
+        onConfirm={async () => {
+          if (deleting) return;
+          setDeleting(true);
+          try {
+            if (dbConfigured) {
+              await deleteGameApi(game.id);
+            }
+            forgetSavedGame(game.id);
+            deleteLocalGame(game.id);
+            router.push("/");
+          } catch {
+            setDeleting(false);
+          }
+        }}
+        onClose={() => {
+          if (!deleting) setConfirmDelete(false);
+        }}
       />
     </AppShell>
   );

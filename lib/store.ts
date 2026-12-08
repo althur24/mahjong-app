@@ -14,6 +14,8 @@ import type {
   Settings,
 } from "./types";
 
+export type SyncStatus = "idle" | "saving" | "saved" | "error";
+
 export const DEFAULT_SETTINGS: Settings = {
   startingPoints: 1000,
   rotationPolicy: "sequential",
@@ -25,6 +27,13 @@ export type ActionResult = { ok: true } | { ok: false; error: string };
 type GameStore = {
   games: Game[];
   settings: Settings;
+  syncStatus: SyncStatus;
+  syncError: string | null;
+  dbConfigured: boolean;
+  setSyncStatus: (status: SyncStatus, error?: string | null) => void;
+  setDbConfigured: (configured: boolean) => void;
+  replaceGames: (games: Game[]) => void;
+  deleteGame: (gameId: string) => void;
   createGame: (input: CreateGameInput) => string;
   confirmRound: (gameId: string, input: NewRoundInput) => ActionResult;
   startNextRound: (gameId: string) => void;
@@ -40,6 +49,27 @@ export const useGameStore = create<GameStore>()(
     (set, get) => ({
       games: [],
       settings: DEFAULT_SETTINGS,
+      syncStatus: "idle",
+      syncError: null,
+      dbConfigured: false,
+
+      setSyncStatus: (status, error = null) => {
+        set({ syncStatus: status, syncError: error });
+      },
+
+      setDbConfigured: (configured) => {
+        set({ dbConfigured: configured });
+      },
+
+      replaceGames: (games) => {
+        set({ games });
+      },
+
+      deleteGame: (gameId) => {
+        set((state) => ({
+          games: state.games.filter((game) => game.id !== gameId),
+        }));
+      },
 
       createGame: (input) => {
         const players = input.playerNames.map((name) => ({
@@ -259,6 +289,7 @@ export const useGameStore = create<GameStore>()(
     {
       name: "mahjong-score-tracker",
       version: 1,
+      partialize: (state) => ({ games: state.games, settings: state.settings }),
     },
   ),
 );
