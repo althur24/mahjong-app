@@ -7,7 +7,6 @@ import {
   ChevronRight,
   Flag,
   Home,
-  Pencil,
   Play,
   Trash2,
   Trophy,
@@ -15,7 +14,7 @@ import {
 import { PlayerChips } from "@/components/game/player-option";
 import { BalanceRow } from "@/components/game/balance-row";
 import { GameNav } from "@/components/game/nav";
-import { PlayerSelectList } from "@/components/game/player-select-list";
+import { NextRoundCard } from "@/components/game/next-round-card";
 import { ApiError, deleteGame as deleteGameApi } from "@/lib/api";
 import { forgetSavedGame, reviveGame } from "@/lib/sync";
 import { Badge } from "@/components/ui/badge";
@@ -53,13 +52,8 @@ function GameScreen() {
   const game = useGameStore((state) =>
     state.games.find((item) => item.id === params.id),
   );
-  const startNextRound = useGameStore((state) => state.startNextRound);
-  const setNextPlayers = useGameStore((state) => state.setNextPlayers);
   const endGame = useGameStore((state) => state.endGame);
 
-  const [editing, setEditing] = useState(false);
-  const [selectedNext, setSelectedNext] = useState<string[]>([]);
-  const [error, setError] = useState<string | null>(null);
   const [confirmEnd, setConfirmEnd] = useState(false);
   const [confirmDelete, setConfirmDelete] = useState(false);
   const [deleting, setDeleting] = useState(false);
@@ -94,32 +88,6 @@ function GameScreen() {
   const lastRound = game.rounds[game.rounds.length - 1];
   const nameOf = (id: string) =>
     game.players.find((player) => player.id === id)?.name ?? "?";
-
-  const beginEditing = () => {
-    setSelectedNext(game.nextPlayerIds ?? []);
-    setError(null);
-    setEditing(true);
-  };
-
-  const toggleNext = (id: string) => {
-    setSelectedNext((current) => {
-      if (current.includes(id)) {
-        return current.filter((item) => item !== id);
-      }
-      if (current.length >= 4) return current;
-      return [...current, id];
-    });
-  };
-
-  const saveNextPlayers = () => {
-    const result = setNextPlayers(game.id, selectedNext);
-    if (result.ok) {
-      setEditing(false);
-      setError(null);
-    } else {
-      setError(result.error);
-    }
-  };
 
   return (
     <AppShell nav={<GameNav gameId={game.id} active="game" />}>
@@ -193,68 +161,7 @@ function GameScreen() {
             </Card>
           ) : null}
 
-          <Card>
-            <div className="flex items-center justify-between">
-              <p className="text-[11px] font-semibold uppercase tracking-wider text-muted">
-                Round berikutnya
-              </p>
-              <button
-                type="button"
-                onClick={beginEditing}
-                className="-my-2.5 inline-flex items-center gap-1 px-1 py-2.5 text-xs font-semibold text-primary"
-              >
-                <Pencil size={12} />
-                Ubah
-              </button>
-            </div>
-            <div className="mt-2">
-              <PlayerChips
-                names={(game.nextPlayerIds ?? []).map(nameOf)}
-              />
-            </div>
-
-            {editing ? (
-              <div className="mt-3 rounded-xl border border-line p-3">
-                <PlayerSelectList
-                  players={game.players}
-                  selectedIds={selectedNext}
-                  onToggle={toggleNext}
-                  max={4}
-                  showWaiting
-                />
-                <p className="mt-2 text-xs text-muted">
-                  {selectedNext.length} dari 4 dipilih
-                </p>
-                {error ? (
-                  <p className="mt-2 text-xs text-debit">{error}</p>
-                ) : null}
-                <div className="mt-3 flex gap-2">
-                  <Button
-                    variant="secondary"
-                    className="flex-1"
-                    onClick={() => setEditing(false)}
-                  >
-                    Batal
-                  </Button>
-                  <Button
-                    className="flex-1"
-                    disabled={selectedNext.length !== 4}
-                    onClick={saveNextPlayers}
-                  >
-                    Simpan
-                  </Button>
-                </div>
-              </div>
-            ) : (
-              <Button
-                className="mt-4 w-full"
-                onClick={() => startNextRound(game.id)}
-              >
-                <Play size={16} />
-                Mulai Round {roundNumber}
-              </Button>
-            )}
-          </Card>
+          <NextRoundCard game={game} roundNumber={roundNumber} />
         </div>
       )}
 

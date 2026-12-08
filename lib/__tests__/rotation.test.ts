@@ -61,7 +61,7 @@ describe("winner out rotation", () => {
 });
 
 describe("manual rotation", () => {
-  it("keeps the current players", () => {
+  it("keeps the current players sebagai titik awal", () => {
     expect(
       suggestNextPlayers({
         policy: "manual",
@@ -70,5 +70,28 @@ describe("manual rotation", () => {
         winnerId: "a",
       }),
     ).toEqual(active);
+  });
+
+  it("tidak memakai waiting player secara otomatis", () => {
+    const suggestion = suggestNextPlayers({
+      policy: "manual",
+      queue: six,
+      activeIds: active,
+      winnerId: "a",
+    });
+    expect(suggestion).not.toContain("e");
+    expect(suggestion).not.toContain("f");
+  });
+
+  it("tetap menghormati urutan pemain aktif yang dikirim", () => {
+    const reordered = ["d", "c", "b", "a"];
+    expect(
+      suggestNextPlayers({
+        policy: "manual",
+        queue: six,
+        activeIds: reordered,
+        winnerId: "d",
+      }),
+    ).toEqual(reordered);
   });
 });

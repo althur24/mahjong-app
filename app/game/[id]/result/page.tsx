@@ -3,12 +3,13 @@
 import Link from "next/link";
 import { useParams, useRouter } from "next/navigation";
 import { useRef, useState } from "react";
-import { CheckCircle2, Play } from "lucide-react";
+import { CheckCircle2 } from "lucide-react";
 import {
   PaymentRow,
   RoundDeltaList,
 } from "@/components/game/payment-row";
-import { PlayerChips, PlayerOption } from "@/components/game/player-option";
+import { PlayerOption } from "@/components/game/player-option";
+import { NextRoundCard } from "@/components/game/next-round-card";
 import { Badge } from "@/components/ui/badge";
 import { Button, buttonClasses } from "@/components/ui/button";
 import { Card } from "@/components/ui/card";
@@ -70,7 +71,6 @@ function ResultScreen() {
 function ResultFlow({ game }: { game: Game }) {
   const router = useRouter();
   const confirmRound = useGameStore((state) => state.confirmRound);
-  const startNextRound = useGameStore((state) => state.startNextRound);
 
   const [step, setStep] = useState<Step>("input");
   const [winnerId, setWinnerId] = useState<string | null>(null);
@@ -308,26 +308,14 @@ function ResultFlow({ game }: { game: Game }) {
           </p>
         </Card>
 
-        <Card className="mt-4">
-          <h2 className="text-[11px] font-semibold uppercase tracking-wider text-muted">
-            Round Berikutnya
-          </h2>
-          <div className="mt-2">
-            <PlayerChips
-              names={(game.nextPlayerIds ?? []).map(nameOf)}
-            />
-          </div>
-          <Button
-            className="mt-4 w-full"
-            onClick={() => {
-              startNextRound(game.id);
-              router.push(`/game/${game.id}`);
-            }}
-          >
-            <Play size={16} />
-            Mulai Round Berikutnya
-          </Button>
-        </Card>
+        <div className="mt-4">
+          <NextRoundCard
+            game={game}
+            roundNumber={roundNumber}
+            startLabel="Mulai Round Berikutnya"
+            onStarted={() => router.push(`/game/${game.id}`)}
+          />
+        </div>
 
         <Link
           href={`/game/${game.id}`}
