@@ -1,6 +1,12 @@
 "use client";
 
-import { ApiError, deleteGame, fetchGames, saveGame } from "./api";
+import {
+  ApiError,
+  checkHealth,
+  deleteGame,
+  fetchGames,
+  saveGame,
+} from "./api";
 import { useGameStore } from "./store";
 import type { Game } from "./types";
 
@@ -31,6 +37,18 @@ function handleUnauthorized(): void {
       window.location.pathname + window.location.search,
     )}`,
   );
+}
+
+function describeFailure(error: unknown): string {
+  if (error instanceof ApiError) {
+    return error.fullMessage;
+  }
+  if (error instanceof TypeError) {
+    return "Tidak bisa menghubungi server. Periksa koneksi internet.";
+  }
+  return error instanceof Error
+    ? error.message
+    : "Terjadi kesalahan yang tidak diketahui.";
 }
 
 function beginSave(): void {
@@ -81,10 +99,7 @@ async function persist(game: Game): Promise<void> {
     if (error instanceof ApiError && error.status === 401) {
       handleUnauthorized();
     }
-    finishSave(
-      false,
-      error instanceof Error ? error.message : "Gagal menyimpan ke server.",
-    );
+    finishSave(false, describeFailure(error));
     scheduleRetry();
   }
 }
@@ -136,10 +151,8 @@ async function runInit(): Promise<void> {
     if (error instanceof ApiError && error.status === 401) {
       handleUnauthorized();
     }
-    store.setSyncStatus(
-      "error",
-      error instanceof Error ? error.message : "Gagal memuat data server.",
-    );
+    store.setSyncStatus("error", describeFailure(error));
+    scheduleRetry();
     return;
   }
 
@@ -184,6 +197,30 @@ async function runInit(): Promise<void> {
 
   initDone = true;
   watchStore();
+}
+
+export async function checkConnection(): Promise<{
+  ok: boolean;
+  message?: string;
+}> {
+  const result = await checkHealth();
+  const store = useGameStore.getState();
+
+  if (result.ok) {
+    store.setDbConfigured(true);
+    await initSync();
+    return { ok: true };
+  }
+
+  if (result.stage === "config") {
+    store.setDbConfigured(false);
+  }
+
+  const message = [result.message, result.detail]
+    .filter(Boolean)
+    .join(" ");
+  store.setSyncStatus("error", message || "Database belum siap.");
+  return { ok: false, message: message || "Database belum siap." };
 }
 
 export async function initSync(): Promise<void> {

@@ -22,7 +22,7 @@ import { formatDate } from "@/lib/format";
 import { useMounted } from "@/lib/hooks";
 import { getLeaderboard } from "@/lib/ledger";
 import { useGameStore } from "@/lib/store";
-import { forgetSavedGame, retryPending, reviveGame } from "@/lib/sync";
+import { checkConnection, forgetSavedGame, retryPending, reviveGame } from "@/lib/sync";
 import type { Game } from "@/lib/types";
 
 export default function HomePage() {
@@ -48,6 +48,8 @@ function HomeContent() {
 
   const [deleteTarget, setDeleteTarget] = useState<Game | null>(null);
   const [deleteError, setDeleteError] = useState<string | null>(null);
+  const [syncDetail, setSyncDetail] = useState<string | null>(null);
+  const [checking, setChecking] = useState(false);
 
   const activeGames = games.filter((game) => game.status === "active");
   const completedGames = games.filter((game) => game.status === "completed");
@@ -97,7 +99,18 @@ function HomeContent() {
         <SyncIndicator
           status={syncStatus}
           configured={dbConfigured}
-          onRetry={retryPending}
+          checking={checking}
+          detail={syncDetail}
+          onRetry={async () => {
+            setChecking(true);
+            try {
+              const result = await checkConnection();
+              setSyncDetail(result.message ?? null);
+              if (result.ok) retryPending();
+            } finally {
+              setChecking(false);
+            }
+          }}
         />
       </header>
 
@@ -251,22 +264,38 @@ function HomeContent() {
 function SyncIndicator({
   status,
   configured,
+  checking,
+  detail,
   onRetry,
 }: {
   status: "idle" | "saving" | "saved" | "error";
   configured: boolean;
+  checking: boolean;
+  detail: string | null;
   onRetry: () => void;
 }) {
   if (status === "error") {
     return (
-      <button
-        type="button"
-        onClick={onRetry}
-        className="mt-2 inline-flex items-center gap-1.5 rounded-full bg-[#fbecec] px-2.5 py-1 text-[11px] font-medium text-debit"
-      >
-        <CloudOff size={12} />
-        Gagal terhubung — ketuk untuk ulangi
-      </button>
+      <div className="mt-2">
+        <button
+          type="button"
+          onClick={onRetry}
+          disabled={checking}
+          className="inline-flex items-center gap-1.5 rounded-full bg-[#fbecec] px-2.5 py-1 text-[11px] font-medium text-debit disabled:opacity-60"
+        >
+          {checking ? (
+            <Loader2 size={12} className="animate-spin" />
+          ) : (
+            <CloudOff size={12} />
+          )}
+          {checking ? "Memeriksa koneksi…" : "Gagal tersambung — ketuk untuk periksa"}
+        </button>
+        {detail ? (
+          <p className="mt-1.5 rounded-xl bg-[#fbecec] px-3 py-2 text-[11px] leading-relaxed text-debit">
+            {detail}
+          </p>
+        ) : null}
+      </div>
     );
   }
 
@@ -289,9 +318,16 @@ function SyncIndicator({
   }
 
   return (
-    <p className="mt-2 inline-flex items-center gap-1.5 rounded-full bg-soft px-2.5 py-1 text-[11px] text-primary-dark">
-      <CloudUpload size={12} />
-      Tersimpan di server
-    </p>
+    <div className="mt-2">
+      <p className="inline-flex items-center gap-1.5 rounded-full bg-soft px-2.5 py-1 text-[11px] text-primary-dark">
+        <CloudUpload size={12} />
+        Tersimpan di server
+      </p>
+      {detail ? (
+        <p className="mt-1.5 rounded-xl bg-[#fbecec] px-3 py-2 text-[11px] leading-relaxed text-debit">
+          {detail}
+        </p>
+      ) : null}
+    </div>
   );
 }
