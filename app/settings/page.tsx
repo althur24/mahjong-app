@@ -3,7 +3,7 @@
 import { useState } from "react";
 import { useRouter } from "next/navigation";
 import { LogOut } from "lucide-react";
-import { deleteGame as deleteGameApi } from "@/lib/api";
+import { ApiError, deleteGame as deleteGameApi } from "@/lib/api";
 import { forgetSavedGame } from "@/lib/sync";
 import { HomeNav } from "@/components/game/nav";
 import { Button } from "@/components/ui/button";
@@ -84,18 +84,27 @@ function SettingsContent() {
   const reset = async () => {
     if (resetting) return;
     setResetting(true);
+    setError(null);
+
+    let failed = 0;
+
     try {
       if (dbConfigured) {
-        await Promise.all(
+        const results = await Promise.all(
           games.map(async (game) => {
             try {
               await deleteGameApi(game.id);
-            } catch {
-              // tetap lanjut menghapus game lain
+              return true;
+            } catch (error) {
+              return error instanceof ApiError && error.status === 404;
             }
-            forgetSavedGame(game.id);
           }),
         );
+        failed = results.filter((ok) => !ok).length;
+      }
+
+      for (const game of games) {
+        forgetSavedGame(game.id);
       }
       resetAll();
       setStartingPoints(String(DEFAULT_SETTINGS.startingPoints));
@@ -103,15 +112,24 @@ function SettingsContent() {
       setDiscard(DEFAULT_SETTINGS.discardScheme);
       setSaved(false);
       setConfirmReset(false);
+
+      if (failed > 0) {
+        setError(
+          `${failed} game gagal dihapus dari server. Ketuk Reset Data lagi untuk mencoba ulang.`,
+        );
+      }
     } finally {
       setResetting(false);
     }
   };
 
   const logout = async () => {
+    if (logoutLoading) return;
     setLogoutLoading(true);
     try {
       await fetch("/api/auth/logout", { method: "POST" });
+    } catch {
+      // cookie tetap dihapus oleh server bila request sampai; lanjut keluar.
     } finally {
       router.replace("/login");
       router.refresh();

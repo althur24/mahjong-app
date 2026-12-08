@@ -34,6 +34,7 @@ type GameStore = {
   setDbConfigured: (configured: boolean) => void;
   replaceGames: (games: Game[]) => void;
   deleteGame: (gameId: string) => void;
+  restoreGame: (game: Game) => void;
   createGame: (input: CreateGameInput) => string;
   confirmRound: (gameId: string, input: NewRoundInput) => ActionResult;
   startNextRound: (gameId: string) => void;
@@ -69,6 +70,19 @@ export const useGameStore = create<GameStore>()(
         set((state) => ({
           games: state.games.filter((game) => game.id !== gameId),
         }));
+      },
+
+      restoreGame: (game) => {
+        set((state) => {
+          if (state.games.some((item) => item.id === game.id)) {
+            return state;
+          }
+          return {
+            games: [game, ...state.games].sort(
+              (a, b) => b.createdAt - a.createdAt,
+            ),
+          };
+        });
       },
 
       createGame: (input) => {

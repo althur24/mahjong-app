@@ -1,21 +1,36 @@
 "use client";
 
-import { fetchGames, saveGame } from "./api";
+import { ApiError, deleteGame, fetchGames, saveGame } from "./api";
 import { useGameStore } from "./store";
 import type { Game } from "./types";
 
 const SAVE_DELAY_MS = 500;
+const RETRY_DELAY_MS = 15_000;
 
 const savedHashes = new Map<string, string>();
 const timers = new Map<string, ReturnType<typeof setTimeout>>();
+const tombstones = new Set<string>();
 
 let initPromise: Promise<void> | null = null;
 let initDone = false;
 let subscribed = false;
 let pendingSaves = 0;
+let retryTimer: ReturnType<typeof setTimeout> | null = null;
 
 function hashGame(game: Game): string {
   return JSON.stringify(game);
+}
+
+function handleUnauthorized(): void {
+  if (typeof window === "undefined") return;
+  if (window.location.pathname.startsWith("/login")) return;
+  // Reload penuh: sesi habis, jadi seluruh state klien tidak boleh dipakai lagi.
+  // eslint-disable-next-line @next/next/no-location-assign-relative-destination
+  window.location.assign(
+    `/login?next=${encodeURIComponent(
+      window.location.pathname + window.location.search,
+    )}`,
+  );
 }
 
 function beginSave(): void {
@@ -35,21 +50,48 @@ function finishSave(succeeded: boolean, error?: string): void {
   }
 }
 
+function scheduleRetry(): void {
+  if (retryTimer) return;
+  retryTimer = setTimeout(() => {
+    retryTimer = null;
+    retryPending();
+  }, RETRY_DELAY_MS);
+}
+
 async function persist(game: Game): Promise<void> {
+  if (tombstones.has(game.id)) {
+    savedHashes.delete(game.id);
+    return;
+  }
+
+  const snapshot = hashGame(game);
   beginSave();
+
   try {
     await saveGame(game);
-    savedHashes.set(game.id, hashGame(game));
+    if (tombstones.has(game.id)) {
+      // Game dihapus saat penyimpanan berjalan: hapus lagi agar tidak hidup.
+      await deleteGame(game.id).catch(() => undefined);
+      savedHashes.delete(game.id);
+    } else {
+      savedHashes.set(game.id, snapshot);
+    }
     finishSave(true);
   } catch (error) {
+    if (error instanceof ApiError && error.status === 401) {
+      handleUnauthorized();
+    }
     finishSave(
       false,
       error instanceof Error ? error.message : "Gagal menyimpan ke server.",
     );
+    scheduleRetry();
   }
 }
 
 function scheduleSave(game: Game): void {
+  if (tombstones.has(game.id)) return;
+
   const existing = timers.get(game.id);
   if (existing) clearTimeout(existing);
 
@@ -74,7 +116,7 @@ function watchStore(): void {
       scheduleSave(game);
     }
 
-    for (const id of savedHashes.keys()) {
+    for (const id of [...savedHashes.keys()]) {
       if (!known.has(id)) savedHashes.delete(id);
     }
   });
@@ -88,10 +130,12 @@ async function runInit(): Promise<void> {
 
   try {
     const result = await fetchGames();
-    remote = result.games;
+    remote = result.games.filter((game) => !tombstones.has(game.id));
     configured = result.configured;
   } catch (error) {
-    // Biarkan initDone tetap false agar dicoba lagi pada navigasi berikutnya.
+    if (error instanceof ApiError && error.status === 401) {
+      handleUnauthorized();
+    }
     store.setSyncStatus(
       "error",
       error instanceof Error ? error.message : "Gagal memuat data server.",
@@ -103,19 +147,23 @@ async function runInit(): Promise<void> {
 
   if (!configured) {
     initDone = true;
+    watchStore();
     return;
   }
 
-  const localGames = useGameStore.getState().games;
+  const localGames = useGameStore.getState().games.filter(
+    (game) => !tombstones.has(game.id),
+  );
   const remoteIds = new Set(remote.map((game) => game.id));
   const localOnly = localGames.filter((game) => !remoteIds.has(game.id));
 
+  let uploadFailed = false;
   for (const game of localOnly) {
     try {
       await saveGame(game);
       savedHashes.set(game.id, hashGame(game));
     } catch {
-      // Game lokal tetap bisa dipakai; akan dicoba lagi lewat retry.
+      uploadFailed = true;
     }
   }
 
@@ -128,7 +176,12 @@ async function runInit(): Promise<void> {
     savedHashes.set(game.id, hashGame(game));
   }
 
-  store.setSyncStatus("saved", null);
+  if (uploadFailed) {
+    store.setSyncStatus("error", "Sebagian data gagal diunggah.");
+  } else {
+    store.setSyncStatus("saved", null);
+  }
+
   initDone = true;
   watchStore();
 }
@@ -145,7 +198,9 @@ export async function initSync(): Promise<void> {
 }
 
 export function forgetSavedGame(gameId: string): void {
+  tombstones.add(gameId);
   savedHashes.delete(gameId);
+
   const timer = timers.get(gameId);
   if (timer) {
     clearTimeout(timer);
@@ -153,10 +208,16 @@ export function forgetSavedGame(gameId: string): void {
   }
 }
 
-export function retryPendingSaves(): void {
+export function reviveGame(game: Game): void {
+  tombstones.delete(game.id);
+  scheduleSave(game);
+}
+
+export function retryPending(): void {
   void initSync();
   const games = useGameStore.getState().games;
   for (const game of games) {
+    if (tombstones.has(game.id)) continue;
     if (savedHashes.get(game.id) === hashGame(game)) continue;
     void persist(game);
   }

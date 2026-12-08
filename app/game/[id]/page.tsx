@@ -16,8 +16,8 @@ import { PlayerChips } from "@/components/game/player-option";
 import { BalanceRow } from "@/components/game/balance-row";
 import { GameNav } from "@/components/game/nav";
 import { PlayerSelectList } from "@/components/game/player-select-list";
-import { deleteGame as deleteGameApi } from "@/lib/api";
-import { forgetSavedGame } from "@/lib/sync";
+import { ApiError, deleteGame as deleteGameApi } from "@/lib/api";
+import { forgetSavedGame, reviveGame } from "@/lib/sync";
 import { Badge } from "@/components/ui/badge";
 import { Button, buttonClasses } from "@/components/ui/button";
 import { Card } from "@/components/ui/card";
@@ -48,6 +48,7 @@ function GameScreen() {
   const router = useRouter();
   const params = useParams<{ id: string }>();
   const deleteLocalGame = useGameStore((state) => state.deleteGame);
+  const restoreGame = useGameStore((state) => state.restoreGame);
   const dbConfigured = useGameStore((state) => state.dbConfigured);
   const game = useGameStore((state) =>
     state.games.find((item) => item.id === params.id),
@@ -62,6 +63,7 @@ function GameScreen() {
   const [confirmEnd, setConfirmEnd] = useState(false);
   const [confirmDelete, setConfirmDelete] = useState(false);
   const [deleting, setDeleting] = useState(false);
+  const [deleteError, setDeleteError] = useState<string | null>(null);
 
   if (!game) {
     return (
@@ -313,6 +315,12 @@ function GameScreen() {
         onClose={() => setConfirmEnd(false)}
       />
 
+      {deleteError ? (
+        <p className="mt-3 rounded-xl bg-[#fbecec] px-3 py-2 text-xs text-debit">
+          {deleteError}
+        </p>
+      ) : null}
+
       <ConfirmDialog
         open={confirmDelete}
         title={`Hapus "${game.name}"?`}
@@ -322,19 +330,29 @@ function GameScreen() {
         onConfirm={async () => {
           if (deleting) return;
           setDeleting(true);
+          setDeleteError(null);
+
+          const snapshot = game;
+          forgetSavedGame(game.id);
+          deleteLocalGame(game.id);
+          router.push("/");
+
+          if (!dbConfigured) return;
+
           try {
-            if (dbConfigured) {
-              await deleteGameApi(game.id);
-            }
-            forgetSavedGame(game.id);
-            deleteLocalGame(game.id);
-            router.push("/");
-          } catch {
-            setDeleting(false);
+            await deleteGameApi(snapshot.id);
+          } catch (error) {
+            if (error instanceof ApiError && error.status === 404) return;
+            reviveGame(snapshot);
+            restoreGame(snapshot);
+            router.push(`/game/${snapshot.id}`);
           }
         }}
         onClose={() => {
-          if (!deleting) setConfirmDelete(false);
+          if (!deleting) {
+            setConfirmDelete(false);
+            setDeleteError(null);
+          }
         }}
       />
     </AppShell>

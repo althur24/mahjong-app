@@ -1,6 +1,14 @@
 import type { Game } from "./types";
 
-export type SyncState = "idle" | "saving" | "saved" | "error" | "offline";
+export class ApiError extends Error {
+  status: number;
+
+  constructor(message: string, status: number) {
+    super(message);
+    this.name = "ApiError";
+    this.status = status;
+  }
+}
 
 type GamesResponse = {
   games?: Game[];
@@ -16,18 +24,23 @@ async function readJson<T>(response: Response): Promise<T | null> {
   }
 }
 
+async function fail(response: Response, fallback: string): Promise<never> {
+  const data = await readJson<{ error?: string }>(response);
+  throw new ApiError(data?.error ?? fallback, response.status);
+}
+
 export async function fetchGames(): Promise<{
   games: Game[];
   configured: boolean;
 }> {
   const response = await fetch("/api/games", { cache: "no-store" });
-  const data = await readJson<GamesResponse>(response);
 
   if (!response.ok) {
-    throw new Error(data?.error ?? "Gagal mengambil data game.");
+    await fail(response, "Gagal mengambil data game.");
   }
 
-  return { games: data?.games ?? [], configured: data?.configured ?? false };
+  const data = (await readJson<GamesResponse>(response)) ?? {};
+  return { games: data.games ?? [], configured: data.configured ?? false };
 }
 
 export async function saveGame(game: Game): Promise<void> {
@@ -38,8 +51,7 @@ export async function saveGame(game: Game): Promise<void> {
   });
 
   if (!response.ok) {
-    const data = await readJson<{ error?: string }>(response);
-    throw new Error(data?.error ?? "Gagal menyimpan game.");
+    await fail(response, "Gagal menyimpan game.");
   }
 }
 
@@ -47,7 +59,6 @@ export async function deleteGame(gameId: string): Promise<void> {
   const response = await fetch(`/api/games/${gameId}`, { method: "DELETE" });
 
   if (!response.ok) {
-    const data = await readJson<{ error?: string }>(response);
-    throw new Error(data?.error ?? "Gagal menghapus game.");
+    await fail(response, "Gagal menghapus game.");
   }
 }

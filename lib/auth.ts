@@ -1,5 +1,4 @@
 import { createHmac, timingSafeEqual } from "node:crypto";
-import { cookies } from "next/headers";
 
 export const SESSION_COOKIE = "mj_session";
 const SESSION_MAX_AGE = 60 * 60 * 24 * 30;
@@ -24,7 +23,9 @@ export function expectedPin(): string | null {
 }
 
 export function signSession(): string {
-  return createHmac("sha256", authSecret()).update("mahjong-session-v1").digest("hex");
+  return createHmac("sha256", authSecret())
+    .update("mahjong-session-v1")
+    .digest("hex");
 }
 
 export function isValidSession(token: string | undefined): boolean {
@@ -46,12 +47,9 @@ export function sessionCookieOptions() {
   };
 }
 
-export async function hasValidSession(): Promise<boolean> {
-  const jar = await cookies();
-  return isValidSession(jar.get(SESSION_COOKIE)?.value);
-}
-
-export function checkRateLimit(key: string): { ok: true } | { ok: false; retryAfterSec: number } {
+export function checkRateLimit(
+  key: string,
+): { ok: true } | { ok: false; retryAfterSec: number } {
   const now = Date.now();
   const entry = store.attempts.get(key);
 
@@ -63,7 +61,9 @@ export function checkRateLimit(key: string): { ok: true } | { ok: false; retryAf
   if (entry.count >= MAX_ATTEMPTS) {
     return {
       ok: false,
-      retryAfterSec: Math.ceil((entry.firstAt + LOGIN_WINDOW_MS - now) / 1000),
+      retryAfterSec: Math.ceil(
+        (entry.firstAt + LOGIN_WINDOW_MS - now) / 1000,
+      ),
     };
   }
 

@@ -17,12 +17,12 @@ import { buttonClasses } from "@/components/ui/button";
 import { ConfirmDialog } from "@/components/ui/confirm-dialog";
 import { EmptyState } from "@/components/ui/empty-state";
 import { AppShell } from "@/components/ui/shell";
-import { deleteGame as deleteGameApi } from "@/lib/api";
+import { ApiError, deleteGame as deleteGameApi } from "@/lib/api";
 import { formatDate } from "@/lib/format";
 import { useMounted } from "@/lib/hooks";
 import { getLeaderboard } from "@/lib/ledger";
 import { useGameStore } from "@/lib/store";
-import { forgetSavedGame, retryPendingSaves } from "@/lib/sync";
+import { forgetSavedGame, retryPending, reviveGame } from "@/lib/sync";
 import type { Game } from "@/lib/types";
 
 export default function HomePage() {
@@ -42,11 +42,11 @@ export default function HomePage() {
 function HomeContent() {
   const games = useGameStore((state) => state.games);
   const deleteLocalGame = useGameStore((state) => state.deleteGame);
+  const restoreGame = useGameStore((state) => state.restoreGame);
   const syncStatus = useGameStore((state) => state.syncStatus);
   const dbConfigured = useGameStore((state) => state.dbConfigured);
 
   const [deleteTarget, setDeleteTarget] = useState<Game | null>(null);
-  const [deleting, setDeleting] = useState(false);
   const [deleteError, setDeleteError] = useState<string | null>(null);
 
   const activeGames = games.filter((game) => game.status === "active");
@@ -63,23 +63,29 @@ function HomeContent() {
           : "Selamat malam";
 
   const confirmDelete = async () => {
-    if (!deleteTarget || deleting) return;
-    setDeleting(true);
+    if (!deleteTarget) return;
+
+    const target = deleteTarget;
+    setDeleteTarget(null);
     setDeleteError(null);
 
+    // Hilangkan dari layar seketika, kembalikan bila server menolak.
+    forgetSavedGame(target.id);
+    deleteLocalGame(target.id);
+
+    if (!dbConfigured) return;
+
     try {
-      if (dbConfigured) {
-        await deleteGameApi(deleteTarget.id);
-      }
-      forgetSavedGame(deleteTarget.id);
-      deleteLocalGame(deleteTarget.id);
-      setDeleteTarget(null);
+      await deleteGameApi(target.id);
     } catch (error) {
+      if (error instanceof ApiError && error.status === 404) {
+        return;
+      }
+      reviveGame(target);
+      restoreGame(target);
       setDeleteError(
-        error instanceof Error ? error.message : "Gagal menghapus game.",
+        `Gagal menghapus "${target.name}" di server. Game dikembalikan.`,
       );
-    } finally {
-      setDeleting(false);
     }
   };
 
@@ -91,7 +97,7 @@ function HomeContent() {
         <SyncIndicator
           status={syncStatus}
           configured={dbConfigured}
-          onRetry={retryPendingSaves}
+          onRetry={retryPending}
         />
       </header>
 
@@ -230,14 +236,12 @@ function HomeContent() {
         open={deleteTarget !== null}
         title={`Hapus "${deleteTarget?.name ?? ""}"?`}
         description="Game ini akan dihapus permanen beserta seluruh round-nya. Leaderboard game ini tidak bisa dikembalikan."
-        confirmLabel={deleting ? "Menghapus…" : "Ya, hapus game"}
+        confirmLabel="Ya, hapus game"
         destructive
         onConfirm={confirmDelete}
         onClose={() => {
-          if (!deleting) {
-            setDeleteTarget(null);
-            setDeleteError(null);
-          }
+          setDeleteTarget(null);
+          setDeleteError(null);
         }}
       />
     </AppShell>

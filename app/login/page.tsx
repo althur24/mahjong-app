@@ -71,7 +71,12 @@ function LoginForm() {
         | null;
 
       if (!response.ok) {
-        setError(data?.error ?? "Tidak bisa masuk. Coba lagi.");
+        setError(
+          data?.error ??
+            (response.status === 429
+              ? "Terlalu banyak percobaan. Coba lagi nanti."
+              : "Tidak bisa masuk. Coba lagi."),
+        );
         setPin("");
         return;
       }
